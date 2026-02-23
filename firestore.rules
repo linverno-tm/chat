@@ -1,0 +1,212 @@
+﻿rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isStringInRange(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    function isNullableString(value, max) {
+      return value == null || (value is string && value.size() <= max);
+    }
+
+    function isTimestampOrNull(value) {
+      return value == null || value is timestamp;
+    }
+
+    function isUserDoc(data, uid) {
+      return data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'displayNameLower',
+          'username',
+          'usernameLower',
+          'bio',
+          'lastSeenVisibility',
+          'isOnline',
+          'fcmTokens',
+          'createdAt',
+          'updatedAt',
+          'lastSeenAt'
+        ])
+        && data.uid == uid
+        && isStringInRange(data.email, 5, 200)
+        && isStringInRange(data.displayName, 2, 50)
+        && isStringInRange(data.displayNameLower, 2, 50)
+        && data.username is string
+        && data.username.matches('^[a-z0-9_.]{3,24}$')
+        && data.usernameLower is string
+        && data.usernameLower.matches('^[a-z0-9_.]{3,24}$')
+        && data.bio is string
+        && data.bio.size() <= 160
+        && data.lastSeenVisibility in ['everyone', 'nobody']
+        && data.isOnline is bool
+        && data.fcmTokens is list
+        && data.fcmTokens.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.lastSeenAt is timestamp;
+    }
+
+    function isChatParticipant(chatId) {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/chats/$(chatId)).data.participants is list
+        && get(/databases/$(database)/documents/chats/$(chatId)).data.participants.hasAny([request.auth.uid]);
+    }
+
+    function isChatDoc(data) {
+      return data.keys().hasOnly([
+          'participants',
+          'participantNames',
+          'lastMessage',
+          'lastMessageAt',
+          'lastMessageSenderId',
+          'createdAt',
+          'updatedAt',
+          'unreadByUser'
+        ])
+        && data.participants is list
+        && data.participants.size() == 2
+        && data.participantNames is map
+        && data.lastMessage is string
+        && data.lastMessage.size() <= 2000
+        && data.lastMessageSenderId is string
+        && isTimestampOrNull(data.lastMessageAt)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.unreadByUser is map;
+    }
+
+    function isMessageDoc(data) {
+      return data.keys().hasOnly([
+          'text',
+          'searchText',
+          'senderId',
+          'senderName',
+          'recipientUid',
+          'createdAt',
+          'editedAt',
+          'version',
+          'replyToMessageId',
+          'replyToText',
+          'replyToSenderName',
+          'forwardedFromName',
+          'forwardedFromChatId',
+          'statusByUser',
+          'deletedFor'
+        ])
+        && isStringInRange(data.text, 1, 2000)
+        && data.searchText is string
+        && data.searchText.size() <= 2000
+        && data.senderId == request.auth.uid
+        && isStringInRange(data.senderName, 1, 80)
+        && data.recipientUid is string
+        && data.createdAt is timestamp
+        && isTimestampOrNull(data.editedAt)
+        && data.version is int
+        && data.version >= 1
+        && isNullableString(data.replyToMessageId, 80)
+        && isNullableString(data.replyToText, 2000)
+        && isNullableString(data.replyToSenderName, 80)
+        && isNullableString(data.forwardedFromName, 80)
+        && isNullableString(data.forwardedFromChatId, 120)
+        && data.statusByUser is map
+        && data.deletedFor is list;
+    }
+
+    function isSenderUpdate(oldData, newData) {
+      return oldData.senderId == request.auth.uid
+        && newData.senderId == oldData.senderId
+        && newData.senderName == oldData.senderName
+        && newData.recipientUid == oldData.recipientUid
+        && newData.createdAt == oldData.createdAt
+        && newData.statusByUser is map
+        && newData.deletedFor is list
+        && newData.version is int
+        && newData.version >= oldData.version
+        && newData.text is string
+        && newData.text.size() <= 2000
+        && newData.searchText is string
+        && newData.searchText.size() <= 2000
+        && isTimestampOrNull(newData.editedAt);
+    }
+
+    function isDeleteForMeUpdate(oldData, newData) {
+      return newData.diff(oldData).changedKeys().hasOnly(['deletedFor', 'editedAt'])
+        && newData.deletedFor is list
+        && newData.deletedFor.hasAll(oldData.deletedFor)
+        && newData.deletedFor.hasAny([request.auth.uid])
+        && isTimestampOrNull(newData.editedAt);
+    }
+
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(uid) && isUserDoc(request.resource.data, uid);
+      allow update: if isOwner(uid)
+        && isUserDoc(request.resource.data, uid)
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+
+    match /chats/{chatId} {
+      allow read: if isChatParticipant(chatId);
+
+      allow create: if isSignedIn()
+        && isChatDoc(request.resource.data)
+        && request.resource.data.participants.hasAny([request.auth.uid]);
+
+      allow update: if isChatParticipant(chatId)
+        && isChatDoc(request.resource.data)
+        && request.resource.data.participants == resource.data.participants;
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isChatParticipant(chatId);
+
+        allow create: if isChatParticipant(chatId)
+          && isMessageDoc(request.resource.data)
+          && get(/databases/$(database)/documents/chats/$(chatId)).data.participants
+            .hasAny([request.resource.data.recipientUid]);
+
+        allow update: if isChatParticipant(chatId)
+          && (
+            isSenderUpdate(resource.data, request.resource.data)
+            || isDeleteForMeUpdate(resource.data, request.resource.data)
+          );
+
+        allow delete: if isChatParticipant(chatId)
+          && resource.data.senderId == request.auth.uid;
+      }
+
+      match /typing/{uid} {
+        allow read: if isChatParticipant(chatId);
+        allow create, update: if isChatParticipant(chatId)
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['uid', 'isTyping', 'updatedAt'])
+          && request.resource.data.uid == uid
+          && request.resource.data.isTyping is bool
+          && request.resource.data.updatedAt is timestamp;
+        allow delete: if isChatParticipant(chatId) && request.auth.uid == uid;
+      }
+    }
+
+    match /usernames/{handle} {
+      allow read: if false;
+      allow write: if false;
+    }
+
+    match /rateLimits/{uid} {
+      allow read, write: if false;
+    }
+  }
+}
