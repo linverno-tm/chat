@@ -1,16 +1,20 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:chat/core/errors/firebase_error_mapper.dart';
 import 'package:chat/core/firebase/firebase_providers.dart';
 import 'package:chat/features/chats/data/chat_models.dart';
 import 'package:chat/features/chats/presentation/widgets/chat_message_bubble.dart';
 import 'package:chat/features/users/data/app_user.dart';
+import 'package:chat/shared/theme/app_tokens.dart';
+import 'package:chat/shared/widgets/app_search_field.dart';
 import 'package:chat/shared/widgets/loading_indicator.dart';
 import 'package:chat/shared/widgets/skeleton_box.dart';
+import 'package:chat/shared/widgets/typing_indicator.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sticky_grouped_list/sticky_grouped_list.dart';
 
 class ChatDetailScreen extends ConsumerStatefulWidget {
   const ChatDetailScreen({
@@ -35,7 +39,7 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
   final _textController = TextEditingController();
   final _searchController = TextEditingController();
-  final _scrollController = ScrollController();
+  final _messagesController = GroupedItemScrollController();
 
   final List<ChatMessage> _messages = <ChatMessage>[];
   List<ChatMessage> _searchResults = <ChatMessage>[];
@@ -58,7 +62,6 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_onScroll);
     _searchController.addListener(_onSearchChanged);
     _subscribeRecentMessages();
     _markDelivered();
@@ -72,7 +75,6 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
     _recentSubscription?.cancel();
     _textController.dispose();
     _searchController.dispose();
-    _scrollController.dispose();
     super.dispose();
   }
 
@@ -81,67 +83,51 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
         .read(chatRepositoryProvider)
         .watchRecentMessageSnapshots(chatId: widget.chatId, limit: _pageSize)
         .listen((snapshot) {
-      final recentMessages = snapshot.docs.map(ChatMessage.fromDoc).toList();
+          final recentMessages = snapshot.docs
+              .map(ChatMessage.fromDoc)
+              .toList();
 
-      if (snapshot.docs.isNotEmpty) {
-        _lastDocument = snapshot.docs.last;
-      }
-      _hasMore = snapshot.docs.length >= _pageSize;
+          if (snapshot.docs.isNotEmpty) {
+            _lastDocument = snapshot.docs.last;
+          }
+          _hasMore = snapshot.docs.length >= _pageSize;
 
-      final previousCount = _messages.length;
-      final recentIds = recentMessages.map((item) => item.messageId).toSet();
-      final olderWithoutRecent = _messages
-          .where((item) => !recentIds.contains(item.messageId))
-          .toList();
+          final previousCount = _messages.length;
+          final recentIds = recentMessages
+              .map((item) => item.messageId)
+              .toSet();
+          final olderWithoutRecent = _messages
+              .where((item) => !recentIds.contains(item.messageId))
+              .toList();
 
-      final merged = <ChatMessage>[...olderWithoutRecent, ...recentMessages];
-      merged.sort((a, b) {
-        final first = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final second = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return first.compareTo(second);
-      });
+          final merged = <ChatMessage>[...olderWithoutRecent, ...recentMessages]
+            ..sort((a, b) {
+              final first =
+                  a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+              final second =
+                  b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+              return first.compareTo(second);
+            });
 
-      if (!mounted) {
-        return;
-      }
+          if (!mounted) {
+            return;
+          }
 
-      setState(() {
-        _messages
-          ..clear()
-          ..addAll(merged);
-        _isInitialLoading = false;
-      });
+          setState(() {
+            _messages
+              ..clear()
+              ..addAll(merged);
+            _isInitialLoading = false;
+          });
 
-      _recomputeSearchResults();
-      _markDelivered();
-      _markSeen();
+          _recomputeSearchResults();
+          _markDelivered();
+          _markSeen();
 
-      if (_messages.length > previousCount) {
-        final shouldScroll = _isNearBottom() ||
-            _messages.last.senderId == widget.currentUser.uid;
-        if (shouldScroll) {
-          _scrollToBottom();
-        }
-      }
-    });
-  }
-
-  bool _isNearBottom() {
-    if (!_scrollController.hasClients) {
-      return true;
-    }
-    final remaining =
-        _scrollController.position.maxScrollExtent - _scrollController.offset;
-    return remaining < 120;
-  }
-
-  void _onScroll() {
-    if (!_scrollController.hasClients) {
-      return;
-    }
-    if (_scrollController.position.pixels <= 160) {
-      _loadMore();
-    }
+          if (_messages.length > previousCount) {
+            _scrollToBottom();
+          }
+        });
   }
 
   Future<void> _loadMore() async {
@@ -154,7 +140,9 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
     });
 
     try {
-      final page = await ref.read(chatRepositoryProvider).fetchMessagesPage(
+      final page = await ref
+          .read(chatRepositoryProvider)
+          .fetchMessagesPage(
             chatId: widget.chatId,
             startAfter: _lastDocument,
             limit: _pageSize,
@@ -167,8 +155,6 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
       final existingIds = _messages.map((message) => message.messageId).toSet();
       final olderMessages = page.messages
           .where((message) => !existingIds.contains(message.messageId))
-          .toList()
-          .reversed
           .toList();
 
       setState(() {
@@ -192,26 +178,26 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
   Future<void> _markSeen() async {
     try {
-      await ref.read(chatRepositoryProvider).markChatSeen(
+      await ref
+          .read(chatRepositoryProvider)
+          .markChatSeen(
             chatId: widget.chatId,
             currentUid: widget.currentUser.uid,
             peerUid: widget.peerUser.uid,
           );
-    } catch (_) {
-      // Keep silent for background status sync.
-    }
+    } catch (_) {}
   }
 
   Future<void> _markDelivered() async {
     try {
-      await ref.read(chatRepositoryProvider).markChatDelivered(
+      await ref
+          .read(chatRepositoryProvider)
+          .markChatDelivered(
             chatId: widget.chatId,
             currentUid: widget.currentUser.uid,
             peerUid: widget.peerUser.uid,
           );
-    } catch (_) {
-      // Keep silent for background status sync.
-    }
+    } catch (_) {}
   }
 
   void _onTextChanged(String value) {
@@ -226,14 +212,14 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
   Future<void> _setTyping(bool isTyping) async {
     try {
-      await ref.read(chatRepositoryProvider).updateTyping(
+      await ref
+          .read(chatRepositoryProvider)
+          .updateTyping(
             chatId: widget.chatId,
             uid: widget.currentUser.uid,
             isTyping: isTyping,
           );
-    } catch (_) {
-      // Ignore typing update failures.
-    }
+    } catch (_) {}
   }
 
   Future<void> _sendOrEdit() async {
@@ -248,14 +234,18 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
     try {
       if (_editingMessageId != null) {
-        await ref.read(chatRepositoryProvider).editMessage(
+        await ref
+            .read(chatRepositoryProvider)
+            .editMessage(
               chatId: widget.chatId,
               messageId: _editingMessageId!,
               editorUid: widget.currentUser.uid,
               newText: text,
             );
       } else {
-        await ref.read(chatRepositoryProvider).sendMessage(
+        await ref
+            .read(chatRepositoryProvider)
+            .sendMessage(
               chatId: widget.chatId,
               draft: MessageDraft(
                 text: text,
@@ -293,61 +283,64 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
     }
   }
 
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) {
-        return;
-      }
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
-    });
+  Future<void> _scrollToBottom() async {
+    if (!_messagesController.isAttached || _visibleMessages.isEmpty) {
+      return;
+    }
+    await _messagesController.scrollTo(
+      index: _visibleMessages.length - 1,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      automaticAlignment: false,
+      alignment: 1,
+    );
   }
 
   Future<void> _showMessageActions(ChatMessage message) async {
+    final isMine = message.senderId == widget.currentUser.uid;
     final action = await showModalBottomSheet<String>(
       context: context,
+      useSafeArea: true,
+      showDragHandle: true,
       builder: (context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.reply),
-                title: const Text('Reply'),
-                onTap: () => Navigator.of(context).pop('reply'),
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ActionTile(
+              icon: Icons.reply_rounded,
+              title: 'Reply',
+              onTap: () => Navigator.of(context).pop('reply'),
+            ),
+            _ActionTile(
+              icon: Icons.copy_all_outlined,
+              title: 'Copy',
+              onTap: () => Navigator.of(context).pop('copy'),
+            ),
+            _ActionTile(
+              icon: Icons.forward_to_inbox_outlined,
+              title: 'Forward',
+              onTap: () => Navigator.of(context).pop('forward'),
+            ),
+            if (isMine)
+              _ActionTile(
+                icon: Icons.edit_outlined,
+                title: 'Edit',
+                onTap: () => Navigator.of(context).pop('edit'),
               ),
-              ListTile(
-                leading: const Icon(Icons.forward),
-                title: const Text('Forward'),
-                onTap: () => Navigator.of(context).pop('forward'),
+            _ActionTile(
+              icon: Icons.delete_outline_rounded,
+              title: 'Delete for me',
+              onTap: () => Navigator.of(context).pop('delete_me'),
+            ),
+            if (isMine)
+              _ActionTile(
+                icon: Icons.delete_forever_outlined,
+                title: 'Delete for everyone',
+                isDestructive: true,
+                onTap: () => Navigator.of(context).pop('delete_everyone'),
               ),
-              ListTile(
-                leading: const Icon(Icons.copy),
-                title: const Text('Copy'),
-                onTap: () => Navigator.of(context).pop('copy'),
-              ),
-              if (message.senderId == widget.currentUser.uid)
-                ListTile(
-                  leading: const Icon(Icons.edit),
-                  title: const Text('Edit'),
-                  onTap: () => Navigator.of(context).pop('edit'),
-                ),
-              ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: const Text('Delete for me'),
-                onTap: () => Navigator.of(context).pop('delete_me'),
-              ),
-              if (message.senderId == widget.currentUser.uid)
-                ListTile(
-                  leading: const Icon(Icons.delete_forever_outlined),
-                  title: const Text('Delete for everyone'),
-                  onTap: () => Navigator.of(context).pop('delete_everyone'),
-                ),
-            ],
-          ),
+            const SizedBox(height: 8),
+          ],
         );
       },
     );
@@ -388,7 +381,9 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
   Future<void> _deleteForMe(ChatMessage message) async {
     try {
-      await ref.read(chatRepositoryProvider).deleteForMe(
+      await ref
+          .read(chatRepositoryProvider)
+          .deleteForMe(
             chatId: widget.chatId,
             messageId: message.messageId,
             requesterUid: widget.currentUser.uid,
@@ -402,7 +397,9 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
   Future<void> _deleteForEveryone(ChatMessage message) async {
     try {
-      await ref.read(chatRepositoryProvider).deleteForEveryone(
+      await ref
+          .read(chatRepositoryProvider)
+          .deleteForEveryone(
             chatId: widget.chatId,
             messageId: message.messageId,
             requesterUid: widget.currentUser.uid,
@@ -416,8 +413,11 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
   }
 
   Future<void> _forwardMessage(ChatMessage message) async {
-    final chats = ref.read(chatsForCurrentUserProvider).value ?? const <ChatThread>[];
-    final available = chats.where((item) => item.chatId != widget.chatId).toList();
+    final chats =
+        ref.read(chatsForCurrentUserProvider).value ?? const <ChatThread>[];
+    final available = chats
+        .where((item) => item.chatId != widget.chatId)
+        .toList();
 
     if (available.isEmpty) {
       _showInfo('No other chats available for forwarding.');
@@ -426,25 +426,26 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
     final target = await showModalBottomSheet<ChatThread>(
       context: context,
+      useSafeArea: true,
+      showDragHandle: true,
       builder: (context) {
-        return SafeArea(
-          child: ListView.builder(
-            itemCount: available.length,
-            itemBuilder: (context, index) {
-              final chat = available[index];
-              final peerUid = chat.participants.firstWhere(
-                (uid) => uid != widget.currentUser.uid,
-                orElse: () => widget.currentUser.uid,
-              );
-              final peerName = chat.participantNames[peerUid] ?? 'Unknown';
-
-              return ListTile(
-                title: Text(peerName),
-                subtitle: Text(chat.lastMessage.isEmpty ? 'No messages yet' : chat.lastMessage),
-                onTap: () => Navigator.of(context).pop(chat),
-              );
-            },
-          ),
+        return ListView.builder(
+          itemCount: available.length,
+          itemBuilder: (context, index) {
+            final chat = available[index];
+            final peerUid = chat.participants.firstWhere(
+              (uid) => uid != widget.currentUser.uid,
+              orElse: () => widget.currentUser.uid,
+            );
+            final peerName = chat.participantNames[peerUid] ?? 'Unknown';
+            return ListTile(
+              title: Text(peerName),
+              subtitle: Text(
+                chat.lastMessage.isEmpty ? 'No messages yet' : chat.lastMessage,
+              ),
+              onTap: () => Navigator.of(context).pop(chat),
+            );
+          },
         );
       },
     );
@@ -457,15 +458,18 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
       (uid) => uid != widget.currentUser.uid,
       orElse: () => widget.currentUser.uid,
     );
-
-    final targetPeer = await ref.read(usersRepositoryProvider).getUser(targetPeerUid);
+    final targetPeer = await ref
+        .read(usersRepositoryProvider)
+        .getUser(targetPeerUid);
     if (targetPeer == null) {
       _showError('Target user not found for forwarding.');
       return;
     }
 
     try {
-      await ref.read(chatRepositoryProvider).forwardMessage(
+      await ref
+          .read(chatRepositoryProvider)
+          .forwardMessage(
             sourceChatId: widget.chatId,
             sourceMessage: message,
             targetChatId: target.chatId,
@@ -492,7 +496,6 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
   Future<void> _onSearchChanged() async {
     _recomputeSearchResults();
-
     final query = _searchController.text.trim();
     if (query.isEmpty) {
       return;
@@ -500,10 +503,9 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
     final currentVersion = ++_searchVersion;
     try {
-      final remoteResults = await ref.read(chatRepositoryProvider).searchMessages(
-            chatId: widget.chatId,
-            query: query,
-          );
+      final remoteResults = await ref
+          .read(chatRepositoryProvider)
+          .searchMessages(chatId: widget.chatId, query: query);
       if (!mounted || currentVersion != _searchVersion) {
         return;
       }
@@ -517,13 +519,12 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
         _searchResults = merged.values.toList()
           ..sort((a, b) {
             final first = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-            final second = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final second =
+                b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
             return first.compareTo(second);
           });
       });
-    } catch (_) {
-      // Search fallback remains local.
-    }
+    } catch (_) {}
   }
 
   void _recomputeSearchResults() {
@@ -539,7 +540,6 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
       return message.searchText.contains(query) ||
           message.text.toLowerCase().contains(query);
     }).toList();
-
     setState(() {
       _searchResults = local;
     });
@@ -549,18 +549,18 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _showInfo(String message) {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   List<ChatMessage> get _visibleMessages {
@@ -583,40 +583,60 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        titleSpacing: 8,
+        title: Row(
           children: [
-            Text(widget.peerUser.displayName),
-            Text(
-              peerAsync.when(
-                data: (peer) => _buildStatusLabel(peer),
-                loading: () => 'Loading status...',
-                error: (error, stackTrace) => 'Status unavailable',
+            Hero(
+              tag: 'avatar-${widget.chatId}',
+              child: CircleAvatar(
+                radius: 18,
+                child: Text(
+                  widget.peerUser.displayName.trim().isEmpty
+                      ? '?'
+                      : widget.peerUser.displayName.trim()[0].toUpperCase(),
+                ),
               ),
-              style: Theme.of(context).textTheme.labelSmall,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.peerUser.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    peerAsync.when(
+                      data: (peer) => _buildStatusLabel(peer),
+                      loading: () => 'Loading status...',
+                      error: (error, stackTrace) => 'Status unavailable',
+                    ),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
         actions: [
           IconButton(
             onPressed: _toggleSearchMode,
-            icon: Icon(_isSearchMode ? Icons.close : Icons.search),
+            icon: Icon(
+              _isSearchMode ? Icons.close_rounded : Icons.search_rounded,
+            ),
             tooltip: 'Search in chat',
           ),
         ],
         bottom: _isSearchMode
             ? PreferredSize(
-                preferredSize: const Size.fromHeight(58),
+                preferredSize: const Size.fromHeight(62),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                  child: TextField(
+                  child: AppSearchField(
                     controller: _searchController,
-                    textInputAction: TextInputAction.search,
-                    decoration: const InputDecoration(
-                      hintText: 'Search messages',
-                      prefixIcon: Icon(Icons.search),
-                      border: OutlineInputBorder(),
-                    ),
+                    hintText: 'Search messages',
                   ),
                 ),
               )
@@ -625,9 +645,24 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 920),
+            constraints: const BoxConstraints(maxWidth: 980),
             child: Column(
               children: [
+                if (_hasMore)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: TextButton.icon(
+                      onPressed: _isLoadingMore ? null : _loadMore,
+                      icon: _isLoadingMore
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.expand_less_rounded),
+                      label: const Text('Load older messages'),
+                    ),
+                  ),
                 Expanded(
                   child: _isInitialLoading
                       ? ListView.builder(
@@ -646,160 +681,91 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
                           },
                         )
                       : visibleMessages.isEmpty
-                          ? Center(
-                              child: Text(
-                                _isSearchMode && _searchController.text.isNotEmpty
-                                    ? 'No search results'
-                                    : 'No messages yet',
-                              ),
-                            )
-                          : Column(
-                              children: [
-                                if (_isLoadingMore)
-                                  const LinearProgressIndicator(minHeight: 2),
-                                Expanded(
-                                  child: ListView.builder(
-                                    controller: _scrollController,
-                                    itemCount: visibleMessages.length,
-                                    itemBuilder: (context, index) {
-                                      final message = visibleMessages[index];
-                                      final previousMessage =
-                                          index > 0 ? visibleMessages[index - 1] : null;
-                                      final showDateHeader = previousMessage == null ||
-                                          !_isSameDay(
-                                            previousMessage.createdAt,
-                                            message.createdAt,
-                                          );
-                                      final isMine =
-                                          message.senderId == widget.currentUser.uid;
-
-                                      return Column(
-                                        children: [
-                                          if (showDateHeader)
-                                            Container(
-                                              alignment: Alignment.center,
-                                              padding: const EdgeInsets.symmetric(
-                                                vertical: 8,
-                                              ),
-                                              child: DecoratedBox(
-                                                decoration: BoxDecoration(
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .surfaceContainerHighest,
-                                                  borderRadius:
-                                                      BorderRadius.circular(20),
-                                                ),
-                                                child: Padding(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 6,
-                                                  ),
-                                                  child: Text(
-                                                    _formatDateHeader(
-                                                      message.createdAt,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ChatMessageBubble(
-                                            message: message,
-                                            isMine: isMine,
-                                            currentUid: widget.currentUser.uid,
-                                            peerUid: widget.peerUser.uid,
-                                            onLongPress: () =>
-                                                _showMessageActions(message),
-                                          ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                ),
-                typingAsync.when(
-                  data: (isTyping) => isTyping
-                      ? Padding(
-                          padding: const EdgeInsets.only(left: 12, bottom: 8),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text('${widget.peerUser.displayName} is typing...'),
+                      ? Center(
+                          child: Text(
+                            _isSearchMode && _searchController.text.isNotEmpty
+                                ? 'No search results'
+                                : 'No messages yet',
                           ),
                         )
-                      : const SizedBox.shrink(),
-                  loading: () => const SizedBox.shrink(),
-                  error: (error, stackTrace) => const SizedBox.shrink(),
+                      : StickyGroupedListView<ChatMessage, DateTime>(
+                          elements: visibleMessages,
+                          itemScrollController: _messagesController,
+                          order: StickyGroupedListOrder.ASC,
+                          floatingHeader: true,
+                          stickyHeaderBackgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.surface.withValues(alpha: 0.94),
+                          groupBy: (message) {
+                            final date = message.createdAt ?? DateTime.now();
+                            return DateTime(date.year, date.month, date.day);
+                          },
+                          groupSeparatorBuilder: (message) => _DateHeader(
+                            label: _formatDateHeader(message.createdAt),
+                          ),
+                          itemBuilder: (context, message) {
+                            final index = visibleMessages.indexOf(message);
+                            final isMine =
+                                message.senderId == widget.currentUser.uid;
+                            return ChatMessageBubble(
+                              message: message,
+                              isMine: isMine,
+                              currentUid: widget.currentUser.uid,
+                              peerUid: widget.peerUser.uid,
+                              onLongPress: () => _showMessageActions(message),
+                              index: index,
+                            );
+                          },
+                        ),
+                ),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  child: typingAsync.when(
+                    data: (isTyping) => isTyping
+                        ? Padding(
+                            key: const ValueKey('typing'),
+                            padding: const EdgeInsets.only(left: 14, bottom: 8),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const TypingIndicator(),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '${widget.peerUser.displayName} is typing...',
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                    loading: () => const SizedBox.shrink(),
+                    error: (error, stackTrace) => const SizedBox.shrink(),
+                  ),
                 ),
                 if (_replyingTo != null)
                   _ReplyPreview(
                     senderName: _replyingTo!.senderName,
                     text: _replyingTo!.text,
+                    onCancel: () => setState(() => _replyingTo = null),
+                  ),
+                if (_editingMessageId != null)
+                  _EditBanner(
                     onCancel: () {
                       setState(() {
-                        _replyingTo = null;
+                        _editingMessageId = null;
+                        _textController.clear();
                       });
                     },
                   ),
-                if (_editingMessageId != null)
-                  Container(
-                    width: double.infinity,
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Row(
-                      children: [
-                        const Expanded(child: Text('Editing message')),
-                        TextButton(
-                          onPressed: () {
-                            setState(() {
-                              _editingMessageId = null;
-                              _textController.clear();
-                            });
-                          },
-                          child: const Text('Cancel'),
-                        ),
-                      ],
-                    ),
-                  ),
-                const Divider(height: 1),
                 Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Semantics(
-                          label: 'Message input',
-                          child: TextField(
-                            controller: _textController,
-                            onChanged: _onTextChanged,
-                            textInputAction: TextInputAction.send,
-                            minLines: 1,
-                            maxLines: 4,
-                            decoration: const InputDecoration(
-                              hintText: 'Type a message',
-                              border: OutlineInputBorder(),
-                            ),
-                            onSubmitted: (_) => _sendOrEdit(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _isSending
-                          ? const SizedBox(
-                              width: 42,
-                              height: 42,
-                              child: LoadingIndicator(),
-                            )
-                          : FilledButton(
-                              onPressed: _sendOrEdit,
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(52, 52),
-                                padding: EdgeInsets.zero,
-                              ),
-                              child: const Icon(Icons.send),
-                            ),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
+                  child: _Composer(
+                    controller: _textController,
+                    onChanged: _onTextChanged,
+                    onSend: _sendOrEdit,
+                    isSending: _isSending,
                   ),
                 ),
               ],
@@ -814,11 +780,9 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
     if (peer == null) {
       return 'Status unavailable';
     }
-
     if (peer.isOnline) {
       return 'Online';
     }
-
     if (peer.lastSeenVisibility == 'nobody') {
       return 'Last seen hidden';
     }
@@ -842,15 +806,6 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
     return 'Last seen ${seen.day}/${seen.month}/${seen.year}';
   }
 
-  bool _isSameDay(DateTime? first, DateTime? second) {
-    if (first == null || second == null) {
-      return false;
-    }
-    return first.year == second.year &&
-        first.month == second.month &&
-        first.day == second.day;
-  }
-
   String _formatDateHeader(DateTime? date) {
     if (date == null) {
       return 'Unknown date';
@@ -867,8 +822,31 @@ class _ChatDetailScreenState extends ConsumerState<ChatDetailScreen> {
     if (difference == 1) {
       return 'Yesterday';
     }
-
     return '${date.day}/${date.month}/${date.year}';
+  }
+}
+
+class _DateHeader extends StatelessWidget {
+  const _DateHeader({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+        ),
+      ),
+    );
   }
 }
 
@@ -887,10 +865,23 @@ class _ReplyPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        borderRadius: AppRadius.md,
+      ),
       child: Row(
         children: [
+          Container(
+            width: 3,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primary,
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -899,20 +890,133 @@ class _ReplyPreview extends StatelessWidget {
                   'Replying to $senderName',
                   style: Theme.of(context).textTheme.labelSmall,
                 ),
-                Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
             ),
           ),
           IconButton(
             onPressed: onCancel,
-            icon: const Icon(Icons.close),
+            icon: const Icon(Icons.close_rounded),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EditBanner extends StatelessWidget {
+  const _EditBanner({required this.onCancel});
+
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Theme.of(
+          context,
+        ).colorScheme.secondaryContainer.withValues(alpha: 0.6),
+        borderRadius: AppRadius.md,
+      ),
+      child: Row(
+        children: [
+          const Expanded(child: Text('Editing message')),
+          TextButton(onPressed: onCancel, child: const Text('Cancel')),
+        ],
+      ),
+    );
+  }
+}
+
+class _Composer extends StatelessWidget {
+  const _Composer({
+    required this.controller,
+    required this.onChanged,
+    required this.onSend,
+    required this.isSending,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onSend;
+  final bool isSending;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: AppRadius.lg,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                label: 'Message input',
+                textField: true,
+                child: TextField(
+                  controller: controller,
+                  onChanged: onChanged,
+                  textInputAction: TextInputAction.send,
+                  minLines: 1,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    hintText: 'Type a message',
+                    border: InputBorder.none,
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => onSend(),
+                ),
+              ),
+            ),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 150),
+              child: isSending
+                  ? const SizedBox(
+                      key: ValueKey('loading'),
+                      width: 44,
+                      height: 44,
+                      child: LoadingIndicator(),
+                    )
+                  : IconButton.filled(
+                      key: const ValueKey('send'),
+                      onPressed: onSend,
+                      icon: const Icon(Icons.send_rounded),
+                      tooltip: 'Send',
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.isDestructive = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  final bool isDestructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isDestructive ? Theme.of(context).colorScheme.error : null;
+    return ListTile(
+      leading: Icon(icon, color: color),
+      title: Text(title, style: color == null ? null : TextStyle(color: color)),
+      onTap: onTap,
     );
   }
 }

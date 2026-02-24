@@ -1,4 +1,4 @@
-﻿import 'package:chat/features/users/data/users_repository.dart';
+import 'package:chat/features/users/data/users_repository.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class AuthRepository {
@@ -38,8 +38,10 @@ class AuthRepository {
     required String email,
     required String password,
   }) async {
-    final credential =
-        await _auth.signInWithEmailAndPassword(email: email, password: password);
+    final credential = await _auth.signInWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
 
     final user = credential.user;
     if (user != null) {

@@ -1,4 +1,4 @@
-﻿import 'package:chat/core/services/connectivity_service.dart';
+import 'package:chat/core/services/connectivity_service.dart';
 import 'package:chat/core/services/messaging_service.dart';
 import 'package:chat/core/services/presence_service.dart';
 import 'package:chat/features/auth/data/auth_repository.dart';
@@ -122,11 +122,13 @@ class UserSearchParams {
 
 final usersSearchProvider =
     StreamProvider.family<List<AppUser>, UserSearchParams>((ref, params) {
-  return ref.watch(usersRepositoryProvider).watchUsersForSearch(
-        currentUid: params.currentUid,
-        query: params.query,
-      );
-});
+      return ref
+          .watch(usersRepositoryProvider)
+          .watchUsersForSearch(
+            currentUid: params.currentUid,
+            query: params.query,
+          );
+    });
 
 class PeerTypingParams {
   const PeerTypingParams({required this.chatId, required this.peerUid});
@@ -148,19 +150,22 @@ class PeerTypingParams {
   int get hashCode => Object.hash(chatId, peerUid);
 }
 
-final peerTypingProvider =
-    StreamProvider.family<bool, PeerTypingParams>((ref, params) {
-  return ref.watch(chatRepositoryProvider).watchPeerTyping(
-        chatId: params.chatId,
-        peerUid: params.peerUid,
-      );
+final peerTypingProvider = StreamProvider.family<bool, PeerTypingParams>((
+  ref,
+  params,
+) {
+  return ref
+      .watch(chatRepositoryProvider)
+      .watchPeerTyping(chatId: params.chatId, peerUid: params.peerUid);
 });
 
 final peerUserProvider = StreamProvider.family<AppUser?, String>((ref, uid) {
   return ref.watch(usersRepositoryProvider).watchUser(uid);
 });
 
-final chatDocumentProvider =
-    StreamProvider.family<ChatThread?, String>((ref, chatId) {
+final chatDocumentProvider = StreamProvider.family<ChatThread?, String>((
+  ref,
+  chatId,
+) {
   return ref.watch(chatRepositoryProvider).watchChat(chatId);
 });

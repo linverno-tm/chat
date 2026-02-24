@@ -1,4 +1,4 @@
-﻿import 'dart:math';
+import 'dart:math';
 
 import 'package:chat/features/chats/data/chat_models.dart';
 import 'package:chat/features/users/data/app_user.dart';
@@ -35,10 +35,7 @@ class ChatRepository {
       'lastMessageAt': FieldValue.serverTimestamp(),
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
-      'unreadByUser': {
-        currentUser.uid: 0,
-        peerUser.uid: 0,
-      },
+      'unreadByUser': {currentUser.uid: 0, peerUser.uid: 0},
     }, SetOptions(merge: true));
 
     return chatId;
@@ -50,8 +47,8 @@ class ChatRepository {
         .orderBy('lastMessageAt', descending: true)
         .snapshots()
         .map((snapshot) {
-      return snapshot.docs.map(ChatThread.fromDoc).toList();
-    });
+          return snapshot.docs.map(ChatThread.fromDoc).toList();
+        });
   }
 
   Stream<ChatThread?> watchChat(String chatId) {
@@ -149,10 +146,7 @@ class ChatRepository {
       'replyToSenderName': draft.replyToSenderName,
       'forwardedFromName': draft.forwardedFromName,
       'forwardedFromChatId': draft.forwardedFromChatId,
-      'statusByUser': {
-        sender.uid: 'sent',
-        receiver.uid: 'delivered',
-      },
+      'statusByUser': {sender.uid: 'sent', receiver.uid: 'delivered'},
       'deletedFor': <String>[],
     });
 
@@ -166,10 +160,7 @@ class ChatRepository {
       'lastMessageAt': FieldValue.serverTimestamp(),
       'lastMessageSenderId': sender.uid,
       'updatedAt': FieldValue.serverTimestamp(),
-      'unreadByUser': {
-        sender.uid: 0,
-        receiver.uid: FieldValue.increment(1),
-      },
+      'unreadByUser': {sender.uid: 0, receiver.uid: FieldValue.increment(1)},
     }, SetOptions(merge: true));
 
     await batch.commit();
@@ -274,7 +265,8 @@ class ChatRepository {
 
     final batch = _firestore.batch();
     for (final doc in messageQuery.docs) {
-      final status = (doc.data()['statusByUser'] as Map<String, dynamic>? ??
+      final status =
+          (doc.data()['statusByUser'] as Map<String, dynamic>? ??
           <String, dynamic>{})[currentUid];
       if (status == null || status == 'sent') {
         batch.update(doc.reference, {'statusByUser.$currentUid': 'delivered'});

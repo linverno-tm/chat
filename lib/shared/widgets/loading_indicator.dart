@@ -1,11 +1,16 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 class LoadingIndicator extends StatelessWidget {
-  const LoadingIndicator({super.key});
+  const LoadingIndicator({this.centered = true, super.key});
+
+  final bool centered;
 
   @override
   Widget build(BuildContext context) {
-    return const Center(child: CircularProgressIndicator());
+    final indicator = const CircularProgressIndicator(strokeWidth: 2.6);
+    if (centered) {
+      return Center(child: indicator);
+    }
+    return SizedBox.square(dimension: 24, child: indicator);
   }
 }
-

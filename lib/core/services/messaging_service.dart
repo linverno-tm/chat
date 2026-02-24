@@ -1,4 +1,4 @@
-﻿import 'package:chat/features/users/data/users_repository.dart';
+import 'package:chat/features/users/data/users_repository.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -9,9 +9,9 @@ class MessagingService {
     required FirebaseAuth auth,
     required UsersRepository usersRepository,
     required FirebaseMessaging messaging,
-  })  : _auth = auth,
-        _usersRepository = usersRepository,
-        _messaging = messaging;
+  }) : _auth = auth,
+       _usersRepository = usersRepository,
+       _messaging = messaging;
 
   final FirebaseAuth _auth;
   final UsersRepository _usersRepository;
@@ -90,8 +90,9 @@ class MessagingService {
 
   Future<void> _syncCurrentToken() async {
     final token = await _messaging.getToken(
-      vapidKey:
-          kIsWeb ? const String.fromEnvironment('FCM_WEB_VAPID_KEY') : null,
+      vapidKey: kIsWeb
+          ? const String.fromEnvironment('FCM_WEB_VAPID_KEY')
+          : null,
     );
     if (token == null) {
       return;

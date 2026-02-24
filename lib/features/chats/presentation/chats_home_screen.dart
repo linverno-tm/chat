@@ -1,4 +1,4 @@
-﻿import 'package:chat/core/errors/firebase_error_mapper.dart';
+import 'package:chat/core/errors/firebase_error_mapper.dart';
 import 'package:chat/core/firebase/firebase_providers.dart';
 import 'package:chat/features/chats/data/chat_models.dart';
 import 'package:chat/features/chats/presentation/chat_detail_screen.dart';
@@ -6,6 +6,8 @@ import 'package:chat/features/chats/presentation/user_picker_screen.dart';
 import 'package:chat/features/chats/presentation/widgets/chat_list_tile.dart';
 import 'package:chat/features/users/data/app_user.dart';
 import 'package:chat/features/users/presentation/profile_screen.dart';
+import 'package:chat/shared/theme/app_tokens.dart';
+import 'package:chat/shared/widgets/app_search_field.dart';
 import 'package:chat/shared/widgets/initial_avatar.dart';
 import 'package:chat/shared/widgets/loading_indicator.dart';
 import 'package:chat/shared/widgets/skeleton_box.dart';
@@ -30,9 +32,14 @@ class _ChatsHomeScreenState extends ConsumerState<ChatsHomeScreen> {
   }
 
   void _openProfile() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const ProfileScreen()));
+  }
+
+  Future<void> _refreshChats() async {
+    ref.invalidate(chatsForCurrentUserProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 320));
   }
 
   Future<void> _openNewChat(AppUser currentUser) async {
@@ -54,10 +61,9 @@ class _ChatsHomeScreenState extends ConsumerState<ChatsHomeScreen> {
     }
 
     try {
-      final chatId = await ref.read(chatRepositoryProvider).ensureChat(
-            currentUser: currentUser,
-            peerUser: selectedUser,
-          );
+      final chatId = await ref
+          .read(chatRepositoryProvider)
+          .ensureChat(currentUser: currentUser, peerUser: selectedUser);
 
       if (!mounted) {
         return;
@@ -81,11 +87,9 @@ class _ChatsHomeScreenState extends ConsumerState<ChatsHomeScreen> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(mapFirebaseErrorCode(error.code)),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(mapFirebaseErrorCode(error.code))));
     } catch (error, stackTrace) {
       debugPrint('createOrOpenChat error: $error');
       debugPrintStack(stackTrace: stackTrace);
@@ -105,12 +109,12 @@ class _ChatsHomeScreenState extends ConsumerState<ChatsHomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Chats'),
+        title: const Text('Messages'),
         actions: [
           IconButton(
             onPressed: _openProfile,
-            icon: const Icon(Icons.person),
-            tooltip: 'Profile',
+            icon: const Icon(Icons.tune_rounded),
+            tooltip: 'Profile and settings',
           ),
         ],
       ),
@@ -121,10 +125,11 @@ class _ChatsHomeScreenState extends ConsumerState<ChatsHomeScreen> {
           }
           return Semantics(
             label: 'Start new chat',
+            button: true,
             child: FloatingActionButton.extended(
               onPressed: () => _openNewChat(user),
-              icon: const Icon(Icons.add_comment),
-              label: const Text('New chat'),
+              icon: const Icon(Icons.edit_square),
+              label: const Text('Compose'),
             ),
           );
         },
@@ -140,122 +145,139 @@ class _ChatsHomeScreenState extends ConsumerState<ChatsHomeScreen> {
           }
 
           final query = _searchController.text.trim().toLowerCase();
+          final layoutMax = MediaQuery.sizeOf(context).width > 1100
+              ? 980.0
+              : 820.0;
 
           return Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 920),
+              constraints: BoxConstraints(maxWidth: layoutMax),
               child: Column(
                 children: [
-                  ListTile(
-                    leading: InitialAvatar(name: currentUser.displayName),
-                    title: Text(currentUser.displayName),
-                    subtitle: Text('@${currentUser.username}'),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+                    child: Row(
+                      children: [
+                        InitialAvatar(
+                          name: currentUser.displayName,
+                          radius: 22,
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                currentUser.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              Text(
+                                '@${currentUser.username}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: TextField(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                    child: AppSearchField(
                       controller: _searchController,
+                      hintText: 'Search chats',
+                      semanticLabel: 'Search existing chats',
                       onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        hintText: 'Search existing chats',
-                        prefixIcon: Icon(Icons.search),
-                        border: OutlineInputBorder(),
-                      ),
                     ),
                   ),
                   Expanded(
                     child: chatsAsync.when(
-                      loading: () => ListView.builder(
-                        itemCount: 8,
-                        itemBuilder: (context, index) {
-                          return const ListTile(
-                            leading: SkeletonBox(height: 40, width: 40),
-                            title: SkeletonBox(height: 12, width: 180),
-                            subtitle: Padding(
-                              padding: EdgeInsets.only(top: 8),
-                              child: SkeletonBox(height: 10, width: 220),
-                            ),
-                          );
-                        },
+                      loading: () => _LoadingChatList(),
+                      error: (error, stackTrace) => _ChatsErrorState(
+                        message: '$error',
+                        onRetry: _refreshChats,
                       ),
-                      error: (error, stackTrace) =>
-                          Center(child: Text('Error: $error')),
                       data: (chats) {
                         final filtered = chats.where((chat) {
-                          final peerName =
-                              _peerName(chat, currentUser.uid).toLowerCase();
+                          final peerName = _peerName(
+                            chat,
+                            currentUser.uid,
+                          ).toLowerCase();
                           return peerName.contains(query);
                         }).toList();
 
                         if (filtered.isEmpty) {
-                          return Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(20),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    query.isEmpty ? 'No chats yet' : 'No chats found',
-                                    style: const TextStyle(fontSize: 18),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  FilledButton.icon(
-                                    onPressed: () => _openNewChat(currentUser),
-                                    icon: const Icon(Icons.add_comment),
-                                    label: const Text('Start new chat'),
-                                  ),
-                                ],
-                              ),
-                            ),
+                          return _ChatsEmptyState(
+                            hasQuery: query.isNotEmpty,
+                            onAction: () => _openNewChat(currentUser),
                           );
                         }
 
-                        return ListView.separated(
-                          itemCount: filtered.length,
-                          separatorBuilder: (context, index) =>
-                              const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final chat = filtered[index];
-                            final peerUid = _peerUid(chat, currentUser.uid);
-                            final peerName = _peerName(chat, currentUser.uid);
-                            final unread = chat.unreadByUser[currentUser.uid] ?? 0;
+                        return RefreshIndicator.adaptive(
+                          onRefresh: _refreshChats,
+                          child: ListView.builder(
+                            physics: const BouncingScrollPhysics(
+                              parent: AlwaysScrollableScrollPhysics(),
+                            ),
+                            itemCount: filtered.length,
+                            itemBuilder: (context, index) {
+                              final chat = filtered[index];
+                              final peerUid = _peerUid(chat, currentUser.uid);
+                              final peerName = _peerName(chat, currentUser.uid);
+                              final unread =
+                                  chat.unreadByUser[currentUser.uid] ?? 0;
 
-                            return ChatListTile(
-                              chat: chat,
-                              currentUid: currentUser.uid,
-                              peerName: peerName,
-                              unreadCount: unread,
-                              onTap: () {
-                                final peerUser = AppUser(
-                                  uid: peerUid,
-                                  email: '',
-                                  displayName: peerName,
-                                  username: peerName.toLowerCase().replaceAll(' ', '_'),
-                                  usernameLower:
-                                      peerName.toLowerCase().replaceAll(' ', '_'),
-                                  bio: '',
-                                  lastSeenVisibility: 'everyone',
-                                  isOnline: false,
-                                  fcmTokens: const <String>[],
-                                  createdAt: null,
-                                  updatedAt: null,
-                                  lastSeenAt: null,
-                                  displayNameLower: peerName.toLowerCase(),
-                                );
+                              return RepaintBoundary(
+                                child: ChatListTile(
+                                  chat: chat,
+                                  currentUid: currentUser.uid,
+                                  peerName: peerName,
+                                  unreadCount: unread,
+                                  onTap: () {
+                                    final peerUser = AppUser(
+                                      uid: peerUid,
+                                      email: '',
+                                      displayName: peerName,
+                                      username: peerName
+                                          .toLowerCase()
+                                          .replaceAll(' ', '_'),
+                                      usernameLower: peerName
+                                          .toLowerCase()
+                                          .replaceAll(' ', '_'),
+                                      bio: '',
+                                      lastSeenVisibility: 'everyone',
+                                      isOnline: false,
+                                      fcmTokens: const <String>[],
+                                      createdAt: null,
+                                      updatedAt: null,
+                                      lastSeenAt: null,
+                                      displayNameLower: peerName.toLowerCase(),
+                                    );
 
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => ChatDetailScreen(
-                                      chatId: chat.chatId,
-                                      currentUser: currentUser,
-                                      peerUser: peerUser,
-                                      participants: chat.participants,
-                                    ),
-                                  ),
-                                );
-                              },
-                            );
-                          },
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => ChatDetailScreen(
+                                          chatId: chat.chatId,
+                                          currentUser: currentUser,
+                                          peerUser: peerUser,
+                                          participants: chat.participants,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              );
+                            },
+                          ),
                         );
                       },
                     ),
@@ -270,12 +292,124 @@ class _ChatsHomeScreenState extends ConsumerState<ChatsHomeScreen> {
   }
 
   String _peerUid(ChatThread chat, String currentUid) {
-    return chat.participants.firstWhere((uid) => uid != currentUid,
-        orElse: () => currentUid);
+    return chat.participants.firstWhere(
+      (uid) => uid != currentUid,
+      orElse: () => currentUid,
+    );
   }
 
   String _peerName(ChatThread chat, String currentUid) {
     final peerId = _peerUid(chat, currentUid);
     return chat.participantNames[peerId] ?? 'Unknown';
+  }
+}
+
+class _LoadingChatList extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      itemCount: 10,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      itemBuilder: (context, index) {
+        return const ListTile(
+          leading: SkeletonBox(height: 48, width: 48, borderRadius: 24),
+          title: SkeletonBox(height: 12, width: 180),
+          subtitle: Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: SkeletonBox(height: 10, width: 220),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ChatsEmptyState extends StatelessWidget {
+  const _ChatsEmptyState({required this.hasQuery, required this.onAction});
+
+  final bool hasQuery;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              hasQuery ? Icons.search_off_rounded : Icons.forum_outlined,
+              size: 52,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              hasQuery ? 'No chats found' : 'No chats yet',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              hasQuery
+                  ? 'Try another name or clear search.'
+                  : 'Start a new conversation to see your chats here.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton.icon(
+              onPressed: onAction,
+              icon: const Icon(Icons.add_comment_rounded),
+              label: const Text('Start new chat'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatsErrorState extends StatelessWidget {
+  const _ChatsErrorState({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.error_outline_rounded,
+              size: 48,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Failed to load chats',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

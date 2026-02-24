@@ -1,4 +1,4 @@
-﻿String mapFirebaseErrorCode(String code) {
+String mapFirebaseErrorCode(String code) {
   switch (code) {
     case 'permission-denied':
       return 'Permission denied. Please sign in again.';

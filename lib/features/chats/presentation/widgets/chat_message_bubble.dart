@@ -1,4 +1,5 @@
-﻿import 'package:chat/features/chats/data/chat_models.dart';
+import 'package:chat/features/chats/data/chat_models.dart';
+import 'package:chat/shared/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 
 class ChatMessageBubble extends StatelessWidget {
@@ -8,6 +9,7 @@ class ChatMessageBubble extends StatelessWidget {
     required this.currentUid,
     required this.peerUid,
     required this.onLongPress,
+    required this.index,
     super.key,
   });
 
@@ -16,95 +18,122 @@ class ChatMessageBubble extends StatelessWidget {
   final String currentUid;
   final String peerUid;
   final VoidCallback? onLongPress;
+  final int index;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final alignment = isMine ? Alignment.centerRight : Alignment.centerLeft;
     final bubbleColor = isMine
-        ? Theme.of(context).colorScheme.primaryContainer
-        : Theme.of(context).colorScheme.surfaceContainerHighest;
-
-    final time = _formatTime(message.createdAt);
+        ? scheme.primaryContainer
+        : scheme.surfaceContainerHigh;
     final status = message.statusByUser[peerUid] ?? '';
 
-    return Align(
-      alignment: alignment,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: GestureDetector(
-          onLongPress: onLongPress,
-          child: Card(
-            margin: const EdgeInsets.symmetric(vertical: 4),
-            color: bubbleColor,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    return TweenAnimationBuilder<double>(
+      duration: Duration(milliseconds: 180 + (index % 8) * 16),
+      curve: Curves.easeOutCubic,
+      tween: Tween<double>(begin: 0.94, end: 1),
+      builder: (context, value, child) {
+        return Opacity(
+          opacity: value,
+          child: Transform.scale(
+            scale: value,
+            alignment: alignment,
+            child: child,
+          ),
+        );
+      },
+      child: Align(
+        alignment: alignment,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: GestureDetector(
+            onLongPress: onLongPress,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              decoration: BoxDecoration(
+                color: bubbleColor,
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(16),
+                  topRight: const Radius.circular(16),
+                  bottomLeft: Radius.circular(isMine ? 16 : 4),
+                  bottomRight: Radius.circular(isMine ? 4 : 16),
+                ),
+              ),
               child: Column(
-                crossAxisAlignment:
-                    isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                crossAxisAlignment: isMine
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
                 children: [
                   if (message.forwardedFromName != null)
                     Text(
                       'Forwarded from ${message.forwardedFromName}',
-                      style: Theme.of(context).textTheme.labelSmall,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
-                  Text(
-                    message.senderName,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
                   if (message.replyToText != null) ...[
-                    const SizedBox(height: 4),
+                    const SizedBox(height: AppSpacing.xs),
                     Container(
-                      padding: const EdgeInsets.all(8),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(AppSpacing.sm),
                       decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surface
-                            .withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(8),
+                        color: scheme.surface.withValues(alpha: 0.55),
+                        borderRadius: AppRadius.sm,
+                        border: Border(
+                          left: BorderSide(color: scheme.primary, width: 3),
+                        ),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             message.replyToSenderName ?? 'Reply',
-                            style: Theme.of(context).textTheme.labelSmall,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             message.replyToText ?? '',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
                       ),
                     ),
                   ],
-                  const SizedBox(height: 4),
-                  Text(
+                  const SizedBox(height: AppSpacing.xs),
+                  SelectableText(
                     message.isDeletedFor(currentUid)
                         ? 'Message deleted'
                         : message.text,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyLarge?.copyWith(color: scheme.onSurface),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: AppSpacing.xs),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        time,
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
                       if (message.editedAt != null) ...[
-                        const SizedBox(width: 6),
                         Text(
-                          'edited v${message.version}',
-                          style: Theme.of(context).textTheme.labelSmall,
+                          'edited',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: scheme.onSurfaceVariant),
                         ),
+                        const SizedBox(width: 6),
                       ],
+                      Text(
+                        _formatTime(message.createdAt),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
                       if (isMine) ...[
                         const SizedBox(width: 6),
-                        Text(
-                          status,
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
+                        _MessageStatusIcon(status: status),
                       ],
                     ],
                   ),
@@ -127,4 +156,22 @@ class ChatMessageBubble extends StatelessWidget {
   }
 }
 
+class _MessageStatusIcon extends StatelessWidget {
+  const _MessageStatusIcon({required this.status});
 
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = switch (status) {
+      'sent' => Icons.check_rounded,
+      'delivered' => Icons.done_all_rounded,
+      'seen' => Icons.done_all_rounded,
+      _ => Icons.schedule_rounded,
+    };
+    final color = status == 'seen'
+        ? Theme.of(context).colorScheme.primary
+        : Theme.of(context).colorScheme.onSurfaceVariant;
+    return Icon(icon, size: 16, color: color);
+  }
+}

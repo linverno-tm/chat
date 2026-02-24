@@ -1,4 +1,4 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class ChatThread {
   const ChatThread({
@@ -33,7 +33,8 @@ class ChatThread {
       return null;
     }
 
-    final namesRaw = data['participantNames'] as Map<String, dynamic>? ??
+    final namesRaw =
+        data['participantNames'] as Map<String, dynamic>? ??
         <String, dynamic>{};
     final unreadRaw =
         data['unreadByUser'] as Map<String, dynamic>? ?? <String, dynamic>{};

@@ -1,6 +1,8 @@
-﻿import 'package:chat/core/firebase/firebase_providers.dart';
+import 'package:chat/core/firebase/firebase_providers.dart';
 import 'package:chat/features/auth/presentation/auth_screen.dart';
 import 'package:chat/features/chats/presentation/chats_home_screen.dart';
+import 'package:chat/shared/settings/app_preferences_controller.dart';
+import 'package:chat/shared/theme/app_theme.dart';
 import 'package:chat/shared/widgets/connection_banner.dart';
 import 'package:chat/shared/widgets/loading_indicator.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
@@ -22,7 +24,10 @@ class _ChatAppState extends ConsumerState<ChatApp> {
   @override
   void initState() {
     super.initState();
-    _authSubscription = ref.listenManual(authStateChangesProvider, (previous, next) async {
+    _authSubscription = ref.listenManual(authStateChangesProvider, (
+      previous,
+      next,
+    ) async {
       final user = next.value;
       if (user == null) {
         await ref.read(presenceServiceProvider).stop();
@@ -45,28 +50,27 @@ class _ChatAppState extends ConsumerState<ChatApp> {
     final authState = ref.watch(authStateChangesProvider);
     final onlineAsync = ref.watch(isOnlineProvider);
     final isOnline = onlineAsync.value ?? true;
+    final preferences = ref.watch(appPreferencesProvider);
 
     return MaterialApp(
       title: 'Chat Messenger',
       debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.system,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.teal,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      themeMode: preferences.themeMode,
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeAnimationDuration: preferences.reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 280),
+      themeAnimationCurve: Curves.easeOutCubic,
       navigatorObservers: [FirebaseAnalyticsObserver(analytics: _analytics)],
       builder: (context, child) {
-        return Column(
+        return Stack(
           children: [
-            ConnectionBanner(isOnline: isOnline),
-            Expanded(child: child ?? const SizedBox.shrink()),
+            Positioned.fill(child: child ?? const SizedBox.shrink()),
+            Align(
+              alignment: Alignment.topCenter,
+              child: ConnectionBanner(isOnline: isOnline),
+            ),
           ],
         );
       },

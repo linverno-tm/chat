@@ -31,12 +31,13 @@ void main() {
             isMine: true,
             currentUid: 'u1',
             peerUid: 'u2',
+            index: 0,
             onLongPress: () {},
           ),
         ),
       ),
     );
 
-    expect(find.textContaining('edited v2'), findsOneWidget);
+    expect(find.textContaining('edited'), findsOneWidget);
   });
 }

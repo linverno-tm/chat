@@ -1,4 +1,4 @@
-﻿import 'package:chat/features/users/data/app_user.dart';
+import 'package:chat/features/users/data/app_user.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
@@ -133,8 +133,9 @@ class UsersRepository {
     int limit = 30,
   }) {
     final normalized = query.trim().toLowerCase();
-    Query<Map<String, dynamic>> baseQuery =
-        _users.orderBy('displayNameLower').limit(limit);
+    Query<Map<String, dynamic>> baseQuery = _users
+        .orderBy('displayNameLower')
+        .limit(limit);
 
     if (normalized.isNotEmpty) {
       final end = '$normalized\uf8ff';

@@ -1,11 +1,7 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 class InitialAvatar extends StatelessWidget {
-  const InitialAvatar({
-    required this.name,
-    this.radius = 20,
-    super.key,
-  });
+  const InitialAvatar({required this.name, this.radius = 20, super.key});
 
   final String name;
   final double radius;
@@ -16,14 +12,20 @@ class InitialAvatar extends StatelessWidget {
     final initial = text.isNotEmpty ? text[0].toUpperCase() : '?';
     final seed = text.hashCode;
     final hue = (seed % 360).toDouble();
-    final color = HSLColor.fromAHSL(1, hue, 0.45, 0.55).toColor();
+    final color = HSLColor.fromAHSL(1, hue, 0.55, 0.48).toColor();
 
-    return CircleAvatar(
-      radius: radius,
-      backgroundColor: color,
-      child: Text(
-        initial,
-        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+    return Semantics(
+      label: 'Avatar for $name',
+      child: CircleAvatar(
+        radius: radius,
+        backgroundColor: color,
+        child: Text(
+          initial,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ),
     );
   }
