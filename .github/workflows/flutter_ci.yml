@@ -1,23 +1,35 @@
-﻿name: Flutter CI
+name: Flutter CI
 
 on:
   push:
-    branches: ["main", "master"]
+    branches: ["main"]
   pull_request:
-    branches: ["main", "master"]
+    branches: ["main"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build-and-test:
+  verify:
+    name: Analyze, test, build
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Flutter
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Install dependencies
         run: flutter pub get
@@ -28,11 +40,11 @@ jobs:
       - name: Unit + widget tests
         run: flutter test
 
-      - name: Integration smoke tests
-        run: flutter test integration_test
+      # Integration tests under integration_test/ need a real device or an
+      # emulator, so they are run locally rather than on the hosted runner.
 
       - name: Build web
         run: flutter build web --release
 
-      - name: Build android apk
+      - name: Build Android APK
         run: flutter build apk --debug
