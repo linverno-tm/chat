@@ -1,5 +1,5 @@
 ﻿name: chat
-description: Minimal Flutter + Firebase MVP chat app.
+description: "ChatForge - production-oriented 1-to-1 messenger built with Flutter, Riverpod and Firebase."
 publish_to: 'none'
 version: 1.0.0+1
 
